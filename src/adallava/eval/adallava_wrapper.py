@@ -69,10 +69,13 @@ class AdaLlava(Llava):
         tie_weights: bool = True,
         truncate_context=False,  # whether to truncate the context in generation, set it False for LLaVA-1.6
         customized_config=None,  # ends in json
+        # load_4bit: bool = False,  # <--- 【新增1】 添加此参数
+        # load_8bit: bool = False,  # <--- 【新增1】 顺便添加 8bit 以备后用
         **kwargs,
     ) -> None:
         super(Llava, self).__init__()
         # Do not use kwargs for now
+        # 注释掉下面这行，该用到新参数进行量化4-bit了
         assert kwargs == {}, f"Unexpected kwargs: {kwargs}"
 
         accelerator_kwargs = InitProcessGroupKwargs(timeout=timedelta(weeks=52))
@@ -90,6 +93,8 @@ class AdaLlava(Llava):
 
         llava_model_args = {
             "multimodal": True,
+            # "load_4bit": load_4bit,  # <--- 【新增3】 将参数加入参数字典
+            # "load_8bit": load_8bit,  # <--- 【新增3】
         }
         if customized_config is not None:
             llava_model_args["customized_config"] = customized_config
@@ -145,7 +150,20 @@ class AdaLlava(Llava):
             self._word_size = 1
         else:
             eval_logger.info(f"Using single device: {self._device}")
+
             self.model.to(self._device)
+
+            """ # 【新增逻辑】如果是量化模型，直接跳过 .to() 操作
+            # 检查传入的参数 load_4bit/load_8bit，或者检查模型属性
+            is_quantized = False
+            if hasattr(self, '_model'):
+                is_quantized = getattr(self._model, "is_loaded_in_4bit", False) or \
+                               getattr(self._model, "is_loaded_in_8bit", False)
+            
+            # 只有在非量化时才移动模型
+            if not is_quantized:
+                self.model.to(self._device) """
+            
             self._rank = 0
             self._world_size = 1
 

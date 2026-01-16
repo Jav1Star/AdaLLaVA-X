@@ -37,6 +37,77 @@ from llava.mm_utils import tokenizer_image_token
 
 from PIL import Image
 
+# 引入 Visdom
+import visdom
+# 引入 Hugging Face Trainer的回调基类和相关类型
+from transformers import TrainerCallback, TrainerState, TrainerControl
+from typing import Dict, Any
+
+# visdom自定义回调类
+class VisdomCallback(TrainerCallback):
+    # 一个用于将训练日志（如损失）发送到 Visdom 的自定义回调。
+    def __init__(self, env_name='adallava_training_loss', port=8097):
+        # 尝试连接 Visdom
+        try:
+            # 初始化 Visdom 客户端
+            self.vis = visdom.Visdom(env=env_name, port=port)
+            if not self.vis.check_connection():
+                print(f"warning: 未能连接到 Visdom 服务器 (端口: {port})。Visdom 日志已禁用。")
+                self.enabled = False
+            else:
+                print(f"Visdom 连接成功，将日志记录到环境: {env_name}")
+                self.enabled = True
+                self.window_ids = {}  # 存储不同指标的窗口ID
+        except ConnectionRefusedError:
+            print(f"warning: Visdom 服务器连接被拒绝 (端口: {port})。Visdom 日志已禁用。")
+            self.enabled = False
+        except Exception as e:
+            print(f"warning: 初始化 Visdom 失败: {e}。Visdom 日志已禁用。")
+            self.enabled = False
+
+    def on_log(self, args, state: TrainerState, control: TrainerControl, logs: Dict[str, Any] = None, **kwargs):
+        # 在 Trainer 记录日志时（即每隔 logging_steps 步）调用。
+        if not self.enabled or logs is None:
+            return
+
+        current_step = state.global_step
+        
+        # 遍历 Trainer 提供的日志字典
+        for key, value in logs.items():
+            # 我们只关心数字类型的值，例如 'loss', 'learning_rate', 'eval_loss' 等
+            if isinstance(value, (int, float)):
+                # 如果是训练集上的指标（例如 'loss'），使用 global_step 作为 X 轴
+                x_data = torch.Tensor([current_step])
+                y_data = torch.Tensor([value])
+                
+                # 使用指标名称作为窗口 ID 的键
+                window_id_key = key
+                title = key.replace('_', ' ').title() # 格式化图表标题
+
+                # 检查是否已为该指标创建窗口
+                if window_id_key not in self.window_ids:
+                    # 第一次绘制时创建新窗口
+                    self.window_ids[window_id_key] = self.vis.line(
+                        X=x_data,
+                        Y=y_data,
+                        env=self.vis.env,
+                        opts=dict(
+                            title=title,
+                            xlabel='Step' if 'loss' in key else 'Epoch', # 粗略判断X轴
+                            ylabel=title,
+                            legend=[title]
+                        )
+                    )
+                else:
+                    # 后续步骤追加数据
+                    self.vis.line(
+                        X=x_data,
+                        Y=y_data,
+                        env=self.vis.env,
+                        win=self.window_ids[window_id_key],
+                        update='append'
+                    )
+
 
 local_rank = None
 
@@ -50,26 +121,26 @@ from packaging import version
 IS_TOKENIZER_GREATER_THAN_0_14 = version.parse(tokenizers.__version__) >= version.parse('0.14')
 
 
-@dataclass
+@dataclass  # 使用 dataclass 自动生成 __init__、__repr__ 等方法
 class ModelArguments:
-    model_name_or_path: Optional[str] = field(default="facebook/opt-125m")
-    version: Optional[str] = field(default="v0")
-    freeze_backbone: bool = field(default=False)
-    tune_mm_mlp_adapter: bool = field(default=False)
-    vision_tower: Optional[str] = field(default=None)
-    mm_vision_select_layer: Optional[int] = field(default=-1)   # default to the last layer
-    pretrain_mm_mlp_adapter: Optional[str] = field(default=None)
-    mm_projector_type: Optional[str] = field(default='linear')
-    mm_use_im_start_end: bool = field(default=False)
-    mm_use_im_patch_token: bool = field(default=True)
-    mm_patch_merge_type: Optional[str] = field(default='flat')
-    mm_vision_select_feature: Optional[str] = field(default="patch")
+    model_name_or_path: Optional[str] = field(default="facebook/opt-125m")  # 预训练基座模型名称或本地路径
+    version: Optional[str] = field(default="v0")  # 控制对话模板 / 特殊 token 版本
+    freeze_backbone: bool = field(default=False)  # 是否冻结主干语言模型参数（只训练新增模块）
+    tune_mm_mlp_adapter: bool = field(default=False)  # 是否仅微调多模态投影/适配器层
+    vision_tower: Optional[str] = field(default=None)  # 视觉编码器名称（如 CLIP、ViT）；None 表示纯文本
+    mm_vision_select_layer: Optional[int] = field(default=-1)   # 选取视觉塔的哪一层输出；-1 为最后一层
+    pretrain_mm_mlp_adapter: Optional[str] = field(default=None)  # 已预训练多模态 MLP 适配器权重路径
+    mm_projector_type: Optional[str] = field(default='linear')  # 文本-图像特征对齐投影类型（linear/mlp 等）
+    mm_use_im_start_end: bool = field(default=False)  # 是否在图像 token 两端加入起止标记
+    mm_use_im_patch_token: bool = field(default=True)  # 是否使用图像 patch token（False 时可能用 pooled 特征）
+    mm_patch_merge_type: Optional[str] = field(default='flat')  # 图像 patch 合并策略（flat=不合并，保持展开）
+    mm_vision_select_feature: Optional[str] = field(default="patch")  # 使用哪种视觉特征（patch/cls/pooled）
 
-    # AdaLLaVA arguments
-    num_prefix_layers: Optional[int] = field(default=16)
-    token_selecting: Optional[str] = field(default='none'), # 'none', 'prumerge', 'prumerge+',
-    scheduler_type: Optional[str] = field(default='L') # 'L', 'H',
-    scheduler_rank: Optional[int] = field(default=8) #sampling group size for AdaLLaVa-H#
+    # AdaLLaVA arguments  # 以下为 AdaLLaVA 特有参数
+    num_prefix_layers: Optional[int] = field(default=16)  # 可学习前缀（prefix prompt）层数/长度
+    token_selecting: Optional[str] = field(default='none'), # 'none', 'prumerge', 'prumerge+'，注意：末尾逗号使默认值变成元组，可能是无意
+    scheduler_type: Optional[str] = field(default='L') # 'L', 'H'，自适应 token 调度策略类型
+    scheduler_rank: Optional[int] = field(default=8) # AdaLLaVa-H 模式下的采样/分组大小
 
 
 @dataclass
@@ -481,8 +552,8 @@ def preprocess_v1(
                 instruction_len = len(tokenizer(parts[0]).input_ids) - 2
 
             if i != 0 and not tokenizer.legacy and IS_TOKENIZER_GREATER_THAN_0_14:
-                round_len -= 1
-                instruction_len -= 1
+               round_len -= 1
+               instruction_len -= 1
 
             target[cur_len : cur_len + instruction_len] = IGNORE_INDEX
 
@@ -674,6 +745,13 @@ class LazySupervisedDataset(Dataset):
         self.tokenizer = tokenizer
         self.list_data_dict = list_data_dict
         self.data_args = data_args
+        # --- START: 添加的代码 ---
+        # 定义日志文件名
+        self.missing_log_file = "missing_images_log.txt"
+        
+        # 注意：在开始训练前，您可能需要手动删除旧的日志文件
+        # 因为所有 worker 都会以追加模式写入此文件
+        # --- END: 添加的代码 ---
 
     def __len__(self):
         return len(self.list_data_dict)
@@ -696,53 +774,87 @@ class LazySupervisedDataset(Dataset):
         return length_list
 
     def __getitem__(self, i) -> Dict[str, torch.Tensor]:
-        sources = self.list_data_dict[i]
-        if isinstance(i, int):
-            sources = [sources]
-        assert len(sources) == 1, "Don't know why it is wrapped to a list"  # FIXME
-        if 'image' in sources[0]:
-            image_file = self.list_data_dict[i]['image']
-            image_folder = self.data_args.image_folder
-            processor = self.data_args.image_processor
-            image = Image.open(os.path.join(image_folder, image_file)).convert('RGB')
-            if self.data_args.image_aspect_ratio == 'pad':
-                def expand2square(pil_img, background_color):
-                    width, height = pil_img.size
-                    if width == height:
-                        return pil_img
-                    elif width > height:
-                        result = Image.new(pil_img.mode, (width, width), background_color)
-                        result.paste(pil_img, (0, (width - height) // 2))
-                        return result
-                    else:
-                        result = Image.new(pil_img.mode, (height, height), background_color)
-                        result.paste(pil_img, ((height - width) // 2, 0))
-                        return result
-                image = expand2square(image, tuple(int(x*255) for x in processor.image_mean))
-                image = processor.preprocess(image, return_tensors='pt')['pixel_values'][0]
-            else:
-                image = processor.preprocess(image, return_tensors='pt')['pixel_values'][0]
-            sources = preprocess_multimodal(
-                copy.deepcopy([e["conversations"] for e in sources]),
-                self.data_args)
-        else:
-            sources = copy.deepcopy([e["conversations"] for e in sources])
-        data_dict = preprocess(
-            sources,
-            self.tokenizer,
-            has_image=('image' in self.list_data_dict[i]))
-        if isinstance(i, int):
-            data_dict = dict(input_ids=data_dict["input_ids"][0],
-                             labels=data_dict["labels"][0])
+        # --- START: 添加了完整的 try...except 块 ---
+        image_file = None  # 在 try 块顶部初始化
+        try:
+            sources = self.list_data_dict[i]
+            if isinstance(i, int):
+                sources = [sources]
+            assert len(sources) == 1, "Don't know why it is wrapped to a list"  # FIXME
+            
+            if 'image' in sources[0]:
+                image_file = self.list_data_dict[i]['image']
+                image_folder = self.data_args.image_folder
+                processor = self.data_args.image_processor
 
-        # image exist in the data
-        if 'image' in self.list_data_dict[i]:
-            data_dict['image'] = image
-        elif self.data_args.is_multimodal:
-            # image does not exist in the data, but the model is multimodal
-            crop_size = self.data_args.image_processor.crop_size
-            data_dict['image'] = torch.zeros(3, crop_size['height'], crop_size['width'])
-        return data_dict
+                # --- START: 检查文件是否存在并记录 ---
+                image_path = os.path.join(image_folder, image_file)
+                if not os.path.exists(image_path):
+                    try:
+                        # 从文件路径中提取 ID (例如 '.../12345.jpg' -> '12345')
+                        image_id = os.path.splitext(os.path.basename(image_file))[0]
+                        log_message = f"ID: {image_id}\tPath: {image_path}\n"
+                        
+                        # 以追加模式 ('a') 打开文件，写入并立即关闭
+                        # 这对于多进程是相对安全的
+                        with open(self.missing_log_file, 'a', encoding='utf-8') as f:
+                            f.write(log_message)
+                    except Exception as log_e:
+                        # 如果日志写入失败，打印错误但仍然跳过
+                        rank0_print(f"警告: 无法写入日志 {self.missing_log_file}: {log_e}")
+                    
+                    return None # <-- 关键：跳过这个数据
+                # --- END: 检查文件是否存在并记录 ---
+                
+                # 如果文件存在，尝试打开（可能会因文件损坏而失败）
+                image = Image.open(image_path).convert('RGB')
+                
+                # --- (后面是与原始代码相同的图像处理逻辑) ---
+                if self.data_args.image_aspect_ratio == 'pad':
+                    def expand2square(pil_img, background_color):
+                        width, height = pil_img.size
+                        if width == height:
+                            return pil_img
+                        elif width > height:
+                            result = Image.new(pil_img.mode, (width, width), background_color)
+                            result.paste(pil_img, (0, (width - height) // 2))
+                            return result
+                        else:
+                            result = Image.new(pil_img.mode, (height, height), background_color)
+                            result.paste(pil_img, ((height - width) // 2, 0))
+                            return result
+                    image = expand2square(image, tuple(int(x*255) for x in processor.image_mean))
+                    image = processor.preprocess(image, return_tensors='pt')['pixel_values'][0]
+                else:
+                    image = processor.preprocess(image, return_tensors='pt')['pixel_values'][0]
+                sources = preprocess_multimodal(
+                    copy.deepcopy([e["conversations"] for e in sources]),
+                    self.data_args)
+            else:
+                sources = copy.deepcopy([e["conversations"] for e in sources])
+            data_dict = preprocess(
+                sources,
+                self.tokenizer,
+                has_image=('image' in self.list_data_dict[i]))
+            if isinstance(i, int):
+                data_dict = dict(input_ids=data_dict["input_ids"][0],
+                                 labels=data_dict["labels"][0])
+
+            # image exist in the data
+            if 'image' in self.list_data_dict[i]:
+                data_dict['image'] = image
+            elif self.data_args.is_multimodal:
+                # image does not exist in the data, but the model is multimodal
+                crop_size = self.data_args.image_processor.crop_size
+                data_dict['image'] = torch.zeros(3, crop_size['height'], crop_size['width'])
+            return data_dict
+        
+        except Exception as e: # <--- 捕获所有其他错误（例如图像损坏）
+            # 打印错误信息，包括出错的文件（如果有的话）
+            image_filename = image_file if image_file else "N/A (非图像数据)"
+            rank0_print(f"警告: 加载数据索引 {i} (文件: {image_filename}) 时出错: {e}。跳过此数据。")
+            return None # <-- 关键：跳过这个数据
+        # --- END: 完整的 try...except 块 ---
 
 
 @dataclass
@@ -752,6 +864,14 @@ class DataCollatorForSupervisedDataset(object):
     tokenizer: transformers.PreTrainedTokenizer
 
     def __call__(self, instances: Sequence[Dict]) -> Dict[str, torch.Tensor]:
+        # --- 添加的过滤代码 开始 ---
+        original_count = len(instances)
+        instances = [instance for instance in instances if instance is not None]
+        if len(instances) == 0:
+            # 如果整个批次都被过滤掉了，返回一个空字典
+            rank0_print(f"警告: 批次中的所有 {original_count} 个样本都因错误（例如图像丢失）而被跳过。")
+            return dict()
+        # --- 添加的过滤代码 结束 ---
         input_ids, labels = tuple([instance[key] for instance in instances]
                                   for key in ("input_ids", "labels"))
         input_ids = torch.nn.utils.rnn.pad_sequence(
@@ -790,6 +910,25 @@ def make_supervised_data_module(tokenizer: transformers.PreTrainedTokenizer,
                 eval_dataset=None,
                 data_collator=data_collator)
 
+# [New] 自定义回调：在每次保存 checkpoint 时，额外保存非 LoRA 的可训练参数
+class SaveNonLoraTrainablesCallback(TrainerCallback):
+    def on_save(self, args, state, control, **kwargs):
+        checkpoint_folder = os.path.join(args.output_dir, f"checkpoint-{state.global_step}")
+        if not os.path.exists(checkpoint_folder):
+            return
+        
+        model = kwargs['model']
+        # 获取非 LoRA 参数
+        non_lora_state_dict = get_peft_state_non_lora_maybe_zero_3(
+            model.named_parameters()
+        )
+        
+        # 只在主进程保存
+        if args.local_rank == 0 or args.local_rank == -1:
+            file_path = os.path.join(checkpoint_folder, 'non_lora_trainables.bin')
+            torch.save(non_lora_state_dict, file_path)
+            print(f"已额外保存非 LoRA 参数至: {file_path}")
+
 
 def train(attn_implementation=None):
     global local_rank
@@ -810,7 +949,9 @@ def train(attn_implementation=None):
             quantization_config=BitsAndBytesConfig(
                 load_in_4bit=training_args.bits == 4,
                 load_in_8bit=training_args.bits == 8,
-                llm_int8_skip_modules=["mm_projector"],
+                # llm_int8_skip_modules=["mm_projector"],
+                # [Modify] 将 scheduler 和 vision_resampler 加入跳过列表，保持它们为 FP16/32 以便训练
+                llm_int8_skip_modules=["mm_projector", "scheduler", "vision_resampler"],
                 llm_int8_threshold=6.0,
                 llm_int8_has_fp16_weight=False,
                 bnb_4bit_compute_dtype=compute_dtype,
@@ -870,13 +1011,27 @@ def train(attn_implementation=None):
 
     if training_args.lora_enable:
         from peft import LoraConfig, get_peft_model
+
+        # 定义需要应用 LoRA 的模块名称列表,这将确保 LoRA 适配器只注入到 LLaMA 的投影层中
+        lora_target_modules = [
+            "q_proj", 
+            "k_proj", 
+            "v_proj", 
+            "o_proj", 
+            "gate_proj", 
+            "up_proj", 
+            "down_proj"
+        ]
+        
         lora_config = LoraConfig(
             r=training_args.lora_r,
             lora_alpha=training_args.lora_alpha,
-            target_modules=find_all_linear_names(model),
+            # target_modules=find_all_linear_names(model),
+            target_modules=lora_target_modules,
             lora_dropout=training_args.lora_dropout,
             bias=training_args.lora_bias,
             task_type="CAUSAL_LM",
+            layers_to_transform=list(range(16))  # 仅在第 0 到 15 层注入 LoRA
         )
         if training_args.bits == 16:
             if training_args.bf16:
@@ -967,11 +1122,70 @@ def train(attn_implementation=None):
                     if training_args.bf16 and module.weight.dtype == torch.float32:
                         module = module.to(torch.bfloat16)
 
+    # =========================================================================
+    # [Modify] 显式解冻非 LoRA 组件 (Scheduler, Projector 等)
+    # 确保在 LoRA 模式下，这些组件也能参与全量训练
+    # =========================================================================
+    # 查看所有参数名
+    print([n for n, p in model.named_parameters()])
+    if training_args.lora_enable:
+        rank0_print("正在调整梯度设置: 保持 LLM 主干冻结 (LoRA), 但解冻 Projector 和 Scheduler...")
+        
+        # 统计解冻了多少参数
+        opened_params = []
+        
+        for name, param in model.named_parameters():
+            # 1. 解冻 Projector (根据你的变量名，通常包含 mm_projector)
+            if "mm_projector" in name:
+                param.requires_grad = True
+                opened_params.append(name)
+            
+            # 2. 解冻 AdaLLaVA 的 Scheduler (通常包含 scheduler 或 token_selecting 相关字段)
+            # 请根据实际模型结构确认关键字，这里假设是 'scheduler' 或 'select'
+            if "scheduler" in name or "vision_resampler" in name: 
+                param.requires_grad = True
+                opened_params.append(name)
+
+        rank0_print(f"已额外解冻 {len(opened_params)} 个参数组用于全量训练 (Sample: {opened_params[:3]}...)")
+    # =========================================================================
+    # =========================================================================
+    # [Verify] 打印训练参数状态检查表
+    # 这段代码会列出所有参与训练的参数，方便您确认 Scheduler 和 Projector 是否已解冻
+    # =========================================================================
+    rank0_print("\n" + "="*80)
+    rank0_print(f"{'参数名称 (仅显示参与训练部分)':<50} | {'形状':<20} | {'类型'}")
+    rank0_print("-" * 80)
+
+    trainable_params = 0
+    all_params = 0
+    
+    for name, param in model.named_parameters():
+        all_params += param.numel()
+        if param.requires_grad:
+            trainable_params += param.numel()
+            # 打印参数名、形状和数据类型
+            rank0_print(f"{name:<50} | {str(list(param.shape)):<20} | {param.dtype}")
+    
+    rank0_print("-" * 80)
+    rank0_print(f"总参数量: {all_params:,}")
+    rank0_print(f"可训练参数量: {trainable_params:,} ({100 * trainable_params / all_params:.2f}%)")
+    rank0_print("="*80 + "\n")
+
+
     data_module = make_supervised_data_module(tokenizer=tokenizer,
                                               data_args=data_args)
+    # 实例化 VisdomCallback
+    # 建议使用输出目录的名称作为 Visdom 环境名称
+    visdom_env_name = training_args.output_dir.split('/')[-1] if training_args.output_dir else 'adallava_training_loss'
+    visdom_callback = VisdomCallback(env_name=visdom_env_name)
+
+    # [New] 实例化保存回调
+    save_callback = SaveNonLoraTrainablesCallback()
+
     trainer = LLaVATrainer(model=model,
                     tokenizer=tokenizer,
                     args=training_args,
+                    callbacks=[visdom_callback, save_callback], # 将自定义回调添加到 callbacks 列表中
                     **data_module)
 
     if list(pathlib.Path(training_args.output_dir).glob("checkpoint-*")):

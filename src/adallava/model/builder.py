@@ -17,8 +17,9 @@ import os
 import warnings
 import shutil
 
-from transformers import AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoTokenizer, AutoModelForCausalLM, AutoConfig, BitsAndBytesConfig
 import torch
+from peft import PeftModel # [新增] 必须引入 PeftModel
 
 from llava.model import *
 from llava.constants import DEFAULT_IMAGE_PATCH_TOKEN, DEFAULT_IM_START_TOKEN, DEFAULT_IM_END_TOKEN
@@ -48,13 +49,60 @@ def load_pretrained_model(model_path, load_8bit=False, load_4bit=False, device_m
     if use_flash_attn:
         kwargs['attn_implementation'] = 'flash_attention_2'
 
-    tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
-    model = AdaLlavaLlamaForCausalLM.from_pretrained(
-        model_path,
-        low_cpu_mem_usage=True,
-        **kwargs
-    )
+    # [修改] 提取 model_base，判断是否为 LoRA 模式
+    model_base = kwargs.get('model_base', None)
+    
+    if model_base is not None:
+        # =======================================================
+        # 模式 A: LoRA 推理 (Base Model + Adapter + Non-LoRA Weights)
+        # =======================================================
+        print(f"Loading LLaVA from base model: {model_base}")
+        
+        # 1. 加载 Tokenizer (优先使用 model_path 中的配置，通常 LoRA 训练会保存新的 tokenizer)
+        tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
+        
+        # 2. 加载底座模型 (Base Model)
+        # 注意：这里加载的是原始的 LLaVA/Llama
+        model = AdaLlavaLlamaForCausalLM.from_pretrained(
+            model_base, 
+            low_cpu_mem_usage=True, 
+            **kwargs
+        )
+        
+        # 3. 加载 LoRA Adapter
+        print(f"Loading LoRA weights from {model_path}")
+        model = PeftModel.from_pretrained(model, model_path)
+        
+        # 4. [关键补丁] 加载全量训练的 Scheduler/Projector 参数
+        # 必须在 merge 之前加载，因为此时模型结构 (base_model.model...) 与保存的权重文件一致
+        non_lora_trainables_path = os.path.join(model_path, 'non_lora_trainables.bin')
+        if os.path.exists(non_lora_trainables_path):
+            print(f"检测到非 LoRA 权重文件，正在加载: {non_lora_trainables_path}")
+            non_lora_state_dict = torch.load(non_lora_trainables_path, map_location='cpu')
+            
+            # 使用 strict=False，因为此文件只包含部分参数
+            msg = model.load_state_dict(non_lora_state_dict, strict=False)
+            print(f"非 LoRA 权重加载完成。未匹配键(正常): {len(msg.missing_keys)} 个")
+        else:
+            print("[警告] 未找到 non_lora_trainables.bin，Scheduler 参数可能未正确加载！")
 
+        # 5. 合并权重
+        print('Merging LoRA weights...')
+        model = model.merge_and_unload()
+        print('Model is loaded...')
+
+    else:
+        # =======================================================
+        # 模式 B: 全量模型推理 (Original Logic)
+        # =======================================================
+        tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
+        model = AdaLlavaLlamaForCausalLM.from_pretrained(
+            model_path,
+            low_cpu_mem_usage=True,
+            **kwargs
+        )
+
+    # 通用后处理逻辑 (图像处理等)
     image_processor = None
 
     mm_use_im_start_end = getattr(model.config, "mm_use_im_start_end", False)

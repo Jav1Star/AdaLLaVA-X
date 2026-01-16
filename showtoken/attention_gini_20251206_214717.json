@@ -1,0 +1,138 @@
+{
+  "model": "zhuoyanxu/ada-llava-L-v1.5-7b",
+  "prompt": "What is the title of this movie?",
+  "image": "/home/fanjiawei/AdaLLaVA/showtoken/test-image.jpg",
+  "latency_constraint": 1.0,
+  "output": "Hand of God (2014)",
+  "timestamp": "2025-12-06 21:47:08",
+  "layers": [
+    {
+      "layer_index": 1,
+      "gini_coefficient": 0.09527462379881757
+    },
+    {
+      "layer_index": 2,
+      "gini_coefficient": 0.2320000629017409
+    },
+    {
+      "layer_index": 3,
+      "gini_coefficient": 0.8002939849781805
+    },
+    {
+      "layer_index": 4,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 5,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 6,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 7,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 8,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 9,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 10,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 11,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 12,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 13,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 14,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 15,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 16,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 17,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 18,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 19,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 20,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 21,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 22,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 23,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 24,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 25,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 26,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 27,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 28,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 29,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 30,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 31,
+      "gini_coefficient": 1.0
+    },
+    {
+      "layer_index": 32,
+      "gini_coefficient": 1.0
+    }
+  ]
+}

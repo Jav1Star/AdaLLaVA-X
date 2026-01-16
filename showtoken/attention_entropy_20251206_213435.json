@@ -1,0 +1,138 @@
+{
+  "model": "zhuoyanxu/ada-llava-L-v1.5-7b",
+  "prompt": "What is the title of this movie?",
+  "image": "/home/fanjiawei/AdaLLaVA/showtoken/test-image.jpg",
+  "latency_constraint": 1.0,
+  "output": "Hand of God (2014)",
+  "timestamp": "2025-12-06 21:34:27",
+  "layers": [
+    {
+      "layer_index": 1,
+      "entropy": 6.34765625
+    },
+    {
+      "layer_index": 2,
+      "entropy": 6.328125
+    },
+    {
+      "layer_index": 3,
+      "entropy": 5.97265625
+    },
+    {
+      "layer_index": 4,
+      "entropy": 4.4375
+    },
+    {
+      "layer_index": 5,
+      "entropy": 4.1796875
+    },
+    {
+      "layer_index": 6,
+      "entropy": 4.22265625
+    },
+    {
+      "layer_index": 7,
+      "entropy": 3.9609375
+    },
+    {
+      "layer_index": 8,
+      "entropy": 4.01171875
+    },
+    {
+      "layer_index": 9,
+      "entropy": 4.16015625
+    },
+    {
+      "layer_index": 10,
+      "entropy": 4.36328125
+    },
+    {
+      "layer_index": 11,
+      "entropy": 4.2890625
+    },
+    {
+      "layer_index": 12,
+      "entropy": 4.30859375
+    },
+    {
+      "layer_index": 13,
+      "entropy": 4.05859375
+    },
+    {
+      "layer_index": 14,
+      "entropy": 4.78125
+    },
+    {
+      "layer_index": 15,
+      "entropy": 4.92578125
+    },
+    {
+      "layer_index": 16,
+      "entropy": 5.0703125
+    },
+    {
+      "layer_index": 17,
+      "entropy": 5.1875
+    },
+    {
+      "layer_index": 18,
+      "entropy": 5.25390625
+    },
+    {
+      "layer_index": 19,
+      "entropy": 4.79296875
+    },
+    {
+      "layer_index": 20,
+      "entropy": 4.609375
+    },
+    {
+      "layer_index": 21,
+      "entropy": 4.421875
+    },
+    {
+      "layer_index": 22,
+      "entropy": 4.40625
+    },
+    {
+      "layer_index": 23,
+      "entropy": 4.3828125
+    },
+    {
+      "layer_index": 24,
+      "entropy": 4.671875
+    },
+    {
+      "layer_index": 25,
+      "entropy": 4.62890625
+    },
+    {
+      "layer_index": 26,
+      "entropy": 4.91015625
+    },
+    {
+      "layer_index": 27,
+      "entropy": 4.48828125
+    },
+    {
+      "layer_index": 28,
+      "entropy": 5.140625
+    },
+    {
+      "layer_index": 29,
+      "entropy": 4.89453125
+    },
+    {
+      "layer_index": 30,
+      "entropy": 4.4921875
+    },
+    {
+      "layer_index": 31,
+      "entropy": 4.921875
+    },
+    {
+      "layer_index": 32,
+      "entropy": 5.05078125
+    }
+  ]
+}

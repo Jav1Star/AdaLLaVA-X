@@ -1,21 +1,48 @@
-# 日志文件
-*logs*/
-H_logs*/
-logs*/
+# ========================
+# 核心大文件 (必须忽略)
+# ========================
+# 1. 刚才漏掉的罪魁祸首
+checkpoints/
 
-# Python 缓存
+# 2. 修正了拼写错误的目录
+/LLaVA-FineTune/
+
+# 3. 其他大文件夹
+/LLaVA/
+/lmms-eval/
+/merged_models/
+
+# ========================
+# 安全兜底规则 (防止漏网之鱼)
+# ========================
+# 无论这些文件藏在哪里，统统忽略
+*.safetensors
+*.pth
+*.pt
+*.bin
+*.ckpt
+*.gguf
+
+# ========================
+# 日志与缓存
+# ========================
+# 匹配你目录中各种样式的 log 文件夹
+logs_*/
+H_logs_*/
+my_logs_*/
+*logs*/
+
+# 具体的日志文件
+training_log.txt
+missing_images_log.txt
+
+# Python 标准忽略
 __pycache__/
 *.py[cod]
 *$py.class
-
-# 包文件
 *.egg-info/
 dist/
 build/
-
-# 可能的大型依赖/子模块
-/LLaVA/
-/lmms-eval/
 
 # 临时文件
 *.tmp

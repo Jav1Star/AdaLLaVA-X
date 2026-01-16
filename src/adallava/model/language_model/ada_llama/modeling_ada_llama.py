@@ -105,7 +105,7 @@ class AdaLlamaSdpaAttention(LlamaSdpaAttention):
             key_states = key_states.contiguous()
             value_states = value_states.contiguous()
 
-        attn_output = torch.nn.functional.scaled_dot_product_attention(
+        """ attn_output = torch.nn.functional.scaled_dot_product_attention(
             query_states,
             key_states,
             value_states,
@@ -113,7 +113,30 @@ class AdaLlamaSdpaAttention(LlamaSdpaAttention):
             dropout_p=self.attention_dropout if self.training else 0.0,
             # The q_len > 1 is necessary to match with AttentionMaskConverter.to_causal_4d that does not create a causal mask in case q_len == 1.
             is_causal=self.is_causal and attention_mask is None and q_len > 1,
-        )
+        ) """
+
+        # --- 开始修改 ---
+        attn_weights = None
+        if not output_attentions:
+            attn_output = torch.nn.functional.scaled_dot_product_attention(
+                query_states,
+                key_states,
+                value_states,
+                attn_mask=attention_mask,
+                dropout_p=self.attention_dropout if self.training else 0.0,
+                is_causal=self.is_causal and attention_mask is None and q_len > 1,
+            )
+        else:
+            # 手动计算注意力以获取权重
+            attn_weights = torch.matmul(query_states, key_states.transpose(-2, -1)) / math.sqrt(self.head_dim)
+
+            if attention_mask is not None:
+                attn_weights = attn_weights + attention_mask
+
+            attn_weights = nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(query_states.dtype)
+            attn_weights = nn.functional.dropout(attn_weights, p=self.attention_dropout, training=self.training)
+            attn_output = torch.matmul(attn_weights, value_states)
+        # --- 结束修改 ---
 
         attn_output = attn_output.transpose(1, 2).contiguous()
         attn_output = attn_output.reshape(bsz, q_len, -1)
@@ -126,7 +149,9 @@ class AdaLlamaSdpaAttention(LlamaSdpaAttention):
             drop_states = drop_states.flatten(2)
             attn_output = self.o_proj(attn_output * drop_states.to(attn_output.dtype))
 
-        return attn_output, None, past_key_value
+        """ return attn_output, None, past_key_value """
+        # --- 修改 return 语句 ---
+        return attn_output, attn_weights, past_key_value
 
 
 LLAMA_ATTENTION_CLASSES = {"sdpa": AdaLlamaSdpaAttention}
